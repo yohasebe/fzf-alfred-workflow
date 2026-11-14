@@ -82,6 +82,8 @@ brew install fzf
 brew install fd
 ```
 
+Both are also found when installed with [MacPorts](https://www.macports.org/). If they live anywhere else, add `fd_path` and `fzf_path` to the workflow's environment variables, each set to the executable or to the folder that holds it.
+
 ### Setting Up
 
 <img src='./files/fzf-alfred-config.png' style='width:500px;'/>

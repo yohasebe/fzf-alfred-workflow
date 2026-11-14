@@ -999,17 +999,20 @@ end
 
 
 # Locate an executable, tolerating Alfred's minimal PATH.
-# Priority: user-specified env var -&gt; common Homebrew paths -&gt; login shell lookup -&gt; nil.
+# Priority: user-specified env var -&gt; common package manager paths -&gt; login shell lookup -&gt; nil.
 def find_command(name, env_key)
   user_path = ENV[env_key]
   if user_path &amp;&amp; !user_path.empty?
     expanded = File.expand_path(user_path)
-    return expanded if File.executable?(expanded)
+    # The variable may name the directory holding the executable.
+    expanded = File.join(expanded, name) if File.directory?(expanded)
+    return expanded if File.file?(expanded) &amp;&amp; File.executable?(expanded)
   end
 
   candidates = [
     "/opt/homebrew/bin/#{name}",  # Apple Silicon Homebrew
     "/usr/local/bin/#{name}",     # Intel Homebrew
+    "/opt/local/bin/#{name}",     # MacPorts
     "/usr/bin/#{name}",           # System
   ]
   found = candidates.find { |p| File.executable?(p) }
@@ -1030,12 +1033,13 @@ missing_tools &lt;&lt; "fzf" unless fzf_path
 unless missing_tools.empty?
   tools   = missing_tools.join(" and ")
   brew    = missing_tools.join(" ")
-  message = "#{tools} not found. Install via Homebrew (brew install #{brew}), or use Alfred Preferences &gt; Workflows &gt; Alfred Gallery &gt; Resolve Dependencies."
+  vars    = missing_tools.map { |tool| "#{tool}_path" }.join(" and ")
+  message = "#{tools} not found. Install via Homebrew (brew install #{brew}), use Alfred Preferences &gt; Workflows &gt; Alfred Gallery &gt; Resolve Dependencies, or set #{vars} in the workflow's environment variables."
   STDERR.puts message
   print({
     "items" =&gt; [{
-      "title"    =&gt; "#{tools} not installed",
-      "subtitle" =&gt; "Install via Homebrew: brew install #{brew} — or use Alfred's Resolve Dependencies",
+      "title"    =&gt; "#{tools} not found",
+      "subtitle" =&gt; "brew install #{brew}, Alfred's Resolve Dependencies, or set #{vars} in the workflow's environment variables",
       "valid"    =&gt; false
     }]
   }.to_json)
