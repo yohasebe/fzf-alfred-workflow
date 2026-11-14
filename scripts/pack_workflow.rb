@@ -27,6 +27,8 @@
 # the wrong rule.
 
 require "fileutils"
+require "json"
+require "set"
 require "tmpdir"
 
 # The installed workflow folder has to be supplied. It is deliberately not
@@ -61,10 +63,20 @@ BUNDLE = File.join(REPO, "fzf-alfred-workfow.alfredworkflow")
 NAMED = %w[info.plist icon.png icon-mini.png].freeze
 
 # Alfred generates these names; they cannot be listed.
-GENERATED = [
-  /\A[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\.png\z/,
-  %r{\AList Filter Images/[^/]+\.png\z}
-].freeze
+OBJECT_ICON = /\A([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\.png\z/.freeze
+LIST_FILTER_IMAGE = %r{\AList Filter Images/[^/]+\.png\z}.freeze
+
+# The uids of the objects in the workflow, as plutil reads them. An icon named
+# after a uid that is not among them belongs to a node that no longer exists.
+def object_uids(workflow_dir)
+  plist = File.join(workflow_dir, "info.plist")
+  return Set.new unless File.exist?(plist)
+
+  json = IO.popen(["plutil", "-convert", "json", "-o", "-", plist], err: File::NULL, &:read)
+  JSON.parse(json).fetch("objects", []).map { |o| o["uid"].to_s.upcase }.to_set
+rescue JSON::ParserError
+  Set.new
+end
 
 # Deliberately never shipped. Named so that finding one is not a surprise.
 EXCLUDED = ["prefs.plist"].freeze
@@ -76,7 +88,10 @@ on_disk = Dir.glob("#{WF}/**/*", File::FNM_DOTMATCH)
           .map { |p| p.sub("#{WF}/", "") }
           .sort
 
-allowed  = on_disk.select { |f| NAMED.include?(f) || GENERATED.any? { |re| f =~ re } }
+uids = object_uids(WF)
+allowed = on_disk.select do |f|
+  NAMED.include?(f) || f =~ LIST_FILTER_IMAGE || (f =~ OBJECT_ICON && uids.include?(Regexp.last_match(1).upcase))
+end
 excluded = on_disk.select { |f| EXCLUDED.include?(f) }
 unknown  = on_disk - allowed - excluded
 missing  = NAMED - on_disk
@@ -102,6 +117,55 @@ unless unknown.empty?
   puts "  allowlist in this script if they genuinely belong in the release."
   puts
   problems = true
+end
+
+# The folder is what gets zipped, but source/ is what was reviewed. The two have
+# to hold the same files with the same bytes, and source/ has to be committed,
+# so that the bundle is the tracked source and nothing else.
+tracked = IO.popen(["git", "-C", REPO, "ls-files", "-z", "--", "source"], err: File::NULL, &:read)
+            .split("\0").map { |p| p.sub(%r{\Asource/}, "") }
+git_ok = $?.success?
+dirty = IO.popen(["git", "-C", REPO, "status", "--porcelain", "--", "source"], err: File::NULL, &:read)
+git_ok &&= $?.success?
+
+if !git_ok
+  puts "CANNOT READ source/ FROM GIT - the bundle cannot be compared with the tracked source."
+  puts
+  problems = true
+else
+  unless dirty.empty?
+    puts "UNCOMMITTED CHANGES under source/ - commit them before building:"
+    dirty.each_line { |l| puts "  #{l.chomp}" }
+    puts
+    problems = true
+  end
+
+  untracked = allowed - tracked
+  unless untracked.empty?
+    puts "IN THE FOLDER BUT NOT TRACKED IN source/ (#{untracked.length}):"
+    untracked.each { |f| puts "  #{f}" }
+    puts
+    problems = true
+  end
+
+  unshipped = tracked - allowed
+  unless unshipped.empty?
+    puts "TRACKED IN source/ BUT NOT SHIPPED (#{unshipped.length}):"
+    unshipped.each { |f| puts "  #{f}" }
+    puts
+    problems = true
+  end
+
+  differing = (allowed & tracked).reject do |f|
+    source = File.join(REPO, "source", f)
+    File.file?(source) && File.binread(source) == File.binread(File.join(WF, f))
+  end
+  unless differing.empty?
+    puts "DIFFERS FROM source/ (#{differing.length}) - copy one over the other, then commit:"
+    differing.each { |f| puts "  #{f}" }
+    puts
+    problems = true
+  end
 end
 
 # A last look inside, independent of the lists above.
@@ -154,6 +218,12 @@ end
 #             as a substring flags this workflow's own English comments, where
 #             they sit inside "both forms" and "unchanged". The query as typed
 #             is what identifies someone; one common word out of it does not.
+#             For the same reason a query typed as one lower-case dictionary
+#             word is left out. A name or a code name is not in the dictionary,
+#             and a query typed with a capital is taken as a name whatever the
+#             dictionary says; both stay in.
+DICTIONARY = "/usr/share/dict/words"
+
 def search_terms(workflow_dir)
   plist = File.join(workflow_dir, "info.plist")
   return [nil, nil, "info.plist is missing"] unless File.exist?(plist)
@@ -175,25 +245,32 @@ def search_terms(workflow_dir)
 
   japanese = (queries + queries.flat_map { |q| q.split(/\s+/) }).uniq
              .reject(&:ascii_only?).select { |t| t.length >= 2 }
-  ascii = queries.select { |q| q.ascii_only? && q.length >= 6 }.reject { |t| identity.include?(t) }
-  [japanese, ascii, nil]
+  # Only the lower-case entries, compared with the query exactly as typed.
+  common = File.exist?(DICTIONARY) ? File.readlines(DICTIONARY, chomp: true).grep(/\A[a-z]+\z/).to_set : Set.new
+  ordinary, ascii = queries.select { |q| q.ascii_only? && q.length >= 6 }
+                           .reject { |t| identity.include?(t) }
+                           .partition { |t| common.include?(t) }
+  [japanese, ascii, nil, ordinary.length]
 end
 
-japanese, ascii, why_not = search_terms(WF)
+def past_query?(body, japanese, ascii)
+  japanese.any? { |t| body.include?(t.b) } ||
+    ascii.any? { |t| body =~ /(?<!\w)#{Regexp.escape(t)}(?!\w)/i }
+end
+
+japanese, ascii, why_not, left_out = search_terms(WF)
 if japanese.nil?
   puts "SEARCH-HISTORY CHECK SKIPPED: #{why_not}"
   puts "  Run this on the machine that uses the workflow to get the check."
 else
+  puts "search-history check: #{japanese.length} + #{ascii.length} terms, #{left_out} one-word dictionary queries left out"
+  puts
   found = allowed.select do |f|
-    next false unless TEXTUAL.call(f)
-    body = File.binread(File.join(WF, f))
-    japanese.any? { |t| body.include?(t.b) } ||
-      ascii.any? { |t| body =~ /\b#{Regexp.escape(t)}\b/i }
+    TEXTUAL.call(f) && past_query?(File.binread(File.join(WF, f)), japanese, ascii)
   end
   unless found.empty?
     # The matching term is not printed: it is the thing being protected.
     puts "PAST SEARCH QUERIES in files we would ship (#{found.length}): #{found.inspect}"
-    puts "  Checked #{japanese.length} + #{ascii.length} terms from this machine's search history."
     problems = true
   end
 end
@@ -203,7 +280,7 @@ if problems
   exit 1
 end
 
-puts "Allowlist agrees with the folder in both directions."
+puts "Allowlist, folder and source/ agree."
 
 exit 0 unless ARGV.include?("--write")
 
