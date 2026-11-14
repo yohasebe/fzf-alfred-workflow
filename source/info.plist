@@ -2179,7 +2179,7 @@ NOTE: If a home directory is specified, ~/Library will be ignored for better per
 	<key>variablesdontexport</key>
 	<array/>
 	<key>version</key>
-	<string>1.12.0</string>
+	<string>1.12.1</string>
 	<key>webaddress</key>
 	<string>https://github.com/yohasebe/fzf-alfred-workflow</string>
 </dict>
