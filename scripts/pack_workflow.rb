@@ -30,6 +30,7 @@ require "fileutils"
 require "json"
 require "set"
 require "tmpdir"
+require "zlib"
 
 # The installed workflow folder has to be supplied. It is deliberately not
 # defaulted here: the path would say which sync folder its author keeps Alfred's
@@ -64,7 +65,6 @@ NAMED = %w[info.plist icon.png icon-mini.png].freeze
 
 # Alfred generates these names; they cannot be listed.
 OBJECT_ICON = /\A([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\.png\z/.freeze
-LIST_FILTER_IMAGE = %r{\AList Filter Images/[^/]+\.png\z}.freeze
 
 # The uids of the objects in the workflow, as plutil reads them. An icon named
 # after a uid that is not among them belongs to a node that no longer exists.
@@ -90,7 +90,7 @@ on_disk = Dir.glob("#{WF}/**/*", File::FNM_DOTMATCH)
 
 uids = object_uids(WF)
 allowed = on_disk.select do |f|
-  NAMED.include?(f) || f =~ LIST_FILTER_IMAGE || (f =~ OBJECT_ICON && uids.include?(Regexp.last_match(1).upcase))
+  NAMED.include?(f) || (f =~ OBJECT_ICON && uids.include?(Regexp.last_match(1).upcase))
 end
 excluded = on_disk.select { |f| EXCLUDED.include?(f) }
 unknown  = on_disk - allowed - excluded
@@ -177,14 +177,73 @@ unless suspicious.empty?
   problems = true
 end
 
-TEXTUAL = ->(f) { f !~ /\.(png|woff2|icns)\z/i }
+# An image can carry more than its pixels: a comment, the name of the program
+# and the machine that made it, a location, or anything at all appended after
+# the end. A PNG ships only when it is well formed and made of nothing but the
+# chunks that describe how to draw it.
+PNG_SIGNATURE = "\x89PNG\r\n\x1a\n".b.freeze
+PNG_CHUNKS = %w[IHDR PLTE IDAT IEND tRNS sRGB gAMA cHRM sBIT bKGD pHYs iCCP].freeze
+
+# Returns [reason it cannot ship, or nil; text held in compressed chunks].
+def read_png(path)
+  data = File.binread(path)
+  return ["not a PNG", ""] unless data.start_with?(PNG_SIGNATURE)
+
+  pos = PNG_SIGNATURE.bytesize
+  inside = +"".b
+  loop do
+    return ["truncated", ""] if pos + 12 > data.bytesize
+
+    length = data[pos, 4].unpack1("N")
+    type = data[pos + 4, 4]
+    return ["truncated", ""] if pos + 12 + length > data.bytesize
+
+    body = data[pos + 8, length]
+    return ["damaged #{type.inspect} chunk", ""] unless Zlib.crc32(type + body) == data[pos + 8 + length, 4].unpack1("N")
+    return ["carries a #{type.inspect} chunk", ""] unless PNG_CHUNKS.include?(type)
+
+    if type == "iCCP"
+      # A colour profile is compressed, and names itself in two-byte characters.
+      profile = Zlib::Inflate.inflate(body.split("\0".b, 2)[1].to_s[1..].to_s)
+      inside << profile << profile.delete("\0")
+    end
+    pos += 12 + length
+    break if type == "IEND"
+  end
+  return ["has data after the end of the image", ""] unless pos == data.bytesize
+
+  [nil, inside]
+rescue Zlib::Error
+  ["has an unreadable colour profile", ""]
+end
+
+# What the content checks below read: every byte of every file, and for an
+# image the text its compressed chunks hold as well.
+bodies = {}
+unfit = {}
+allowed.each do |f|
+  bodies[f] = File.binread(File.join(WF, f))
+  next unless f =~ /\.png\z/i
+
+  reason, inside = read_png(File.join(WF, f))
+  unfit[f] = reason if reason
+  bodies[f] += inside
+end
+unless unfit.empty?
+  puts "IMAGES THAT HOLD MORE THAN AN IMAGE (#{unfit.length}):"
+  unfit.each { |f, reason| puts "  #{f}: #{reason}" }
+  puts "  Save the image again without metadata. Only these chunks are accepted:"
+  puts "  #{PNG_CHUNKS.join(' ')}"
+  puts
+  problems = true
+end
 
 # Alfred's export excludes exactly one name, prefs.plist. That is a denylist of
 # length one: a second file holding a key would ship. An allowlist already
 # refuses anything unrecognised, but the files we *do* ship are worth reading -
 # a key pasted into a script would pass every check above.
 SECRETS = /sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_|BEGIN (RSA |OPENSSH )?PRIVATE KEY|xox[baprs]-/.freeze
-leaking = allowed.select { |f| TEXTUAL.call(f) && File.binread(File.join(WF, f)) =~ SECRETS }
+leaking = allowed.select { |f| bodies[f] =~ SECRETS }
 unless leaking.empty?
   puts "SECRET-SHAPED STRINGS in files we would ship (#{leaking.length}):"
   leaking.each { |f| puts "  #{f}" }
@@ -192,7 +251,7 @@ unless leaking.empty?
 end
 
 # And the local-environment traces that should not travel either.
-traces = allowed.select { |f| TEXTUAL.call(f) && File.binread(File.join(WF, f)) =~ %r{/Users/[a-z]}i }
+traces = allowed.select { |f| bodies[f] =~ %r{/Users/[a-z]}i }
 unless traces.empty?
   puts "ABSOLUTE HOME PATHS in files we would ship (#{traces.length}): #{traces.inspect}"
   problems = true
@@ -265,9 +324,7 @@ if japanese.nil?
 else
   puts "search-history check: #{japanese.length} + #{ascii.length} terms, #{left_out} one-word dictionary queries left out"
   puts
-  found = allowed.select do |f|
-    TEXTUAL.call(f) && past_query?(File.binread(File.join(WF, f)), japanese, ascii)
-  end
+  found = allowed.select { |f| past_query?(bodies[f], japanese, ascii) }
   unless found.empty?
     # The matching term is not printed: it is the thing being protected.
     puts "PAST SEARCH QUERIES in files we would ship (#{found.length}): #{found.inspect}"
