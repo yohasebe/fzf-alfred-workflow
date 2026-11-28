@@ -591,7 +591,7 @@
 					<key>fd_options</key>
 					<string>-p -t d</string>
 					<key>target</key>
-					<string>(files and folders)</string>
+					<string>(folders)</string>
 				</dict>
 			</dict>
 			<key>type</key>
@@ -920,10 +920,15 @@ end
 # we want, while wrapping the whole query would give a AND (a2 OR b) AND b2.
 # Tokens that are identical in both forms - anything ASCII, including fzf's own
 # operators - are passed through untouched.
+#
+# A negated token is the exception to the OR: to leave a name out it has to miss
+# both spellings, so the two are separate terms, which fzf ANDs.
 def unicode_variants(token)
   nfc = token.unicode_normalize(:nfc)
   nfd = token.unicode_normalize(:nfd)
-  nfc == nfd ? token : "#{nfc} | #{nfd}"
+  return token if nfc == nfd
+
+  token.start_with?("!") ? "#{nfc} #{nfd}" : "#{nfc} | #{nfd}"
 rescue ArgumentError, Encoding::CompatibilityError
   # Invalid byte sequence: fall back to matching the token as typed.
   token
@@ -1054,6 +1059,19 @@ search_paths = search_paths.map do |search_path|
   path = File.expand_path(search_path)
   File.exist?(path) ? path : nil
 end.compact.uniq
+
+# With no path to give it, fd would walk the directory the script runs in.
+if search_paths.empty?
+  STDERR.puts "fzf workflow: none of the search paths exists"
+  print({
+    "items" =&gt; [{
+      "title"    =&gt; "Search path not found",
+      "subtitle" =&gt; "Check Search Path(s) in the workflow's configuration",
+      "valid"    =&gt; false
+    }]
+  }.to_json)
+  exit 0
+end
 
 fd_options       = ENV["fd_options"]      || ""
 fd_options_conf  = ENV["fd_options_conf"] || ""
