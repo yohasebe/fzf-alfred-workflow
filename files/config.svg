@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320" role="img" aria-label="The workflow's configuration: Num of candidates, Search Path(s), Memorize Order, Max Num of Past Searches, Treat Packages as Directories, Exclude Pattern(s), Candidate Cache (seconds)">
+<style>svg{--bg:#fff;--panel:#f3f4f6;--frame:#cdd2d9;--text:#1d2127;--mu:#6b7280;--fbg:#fff;--fst:#c7cdd5;--bar:#d8dce2;--sel:#e7effd;--selS:#a7c0f0;--key:#eef0f3;--file:#9aa5b4;--folder:#6ea8e6;--hit:#2f63c8}@media (prefers-color-scheme:dark){svg{--bg:#1d1f22;--panel:#25282c;--frame:#3c4047;--text:#e4e7eb;--mu:#9aa2ad;--fbg:#1d1f22;--fst:#474d55;--bar:#3a3f46;--sel:#1e2b45;--selS:#3d5b95;--key:#30343a;--file:#7b8694;--folder:#5b8fc9;--hit:#8fb2f7}}text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:var(--text)}.win{fill:var(--panel);stroke:var(--frame)}.field{fill:var(--fbg);stroke:var(--fst)}.row{fill:none}.sel{fill:var(--sel);stroke:var(--selS)}.bar{fill:var(--bar)}.typed{font-size:15px}.t{font-size:12.5px}.s{font-size:10px;fill:var(--mu)}.cap{font-size:12px;fill:var(--mu)}.lab{font-size:12.5px}.hint{font-size:11px;fill:var(--mu)}.hit{fill:var(--hit);font-weight:600}.arrow{fill:none;stroke:var(--mu);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.file{fill:none;stroke:var(--file);stroke-width:1.4;stroke-linejoin:round}.folder{fill:var(--folder)}.key{fill:var(--key);stroke:var(--fst)}.keyt{font-size:11px}.check{fill:var(--fbg);stroke:var(--fst)}</style>
+<rect class="win" x="0.5" y="0.5" width="759" height="319" rx="10"/>
+<text class="lab" x="250" y="41" text-anchor="end">Num of candidates:</text>
+<rect class="field" x="264.5" y="22.5" width="440" height="28" rx="5"/>
+<rect class="bar" x="276" y="33" width="60" height="6" rx="3.0"/>
+<text class="lab" x="250" y="81" text-anchor="end">Search Path(s):</text>
+<rect class="field" x="264.5" y="62.5" width="440" height="28" rx="5"/>
+<rect class="bar" x="276" y="73" width="30" height="6" rx="3.0"/>
+<text class="lab" x="250" y="121" text-anchor="end">Memorize Order:</text>
+<rect class="check" x="264.5" y="108.5" width="15" height="15" rx="3"/>
+<text class="lab" x="288" y="121">Check to have Alfred manage order</text>
+<text class="lab" x="250" y="161" text-anchor="end">Max Num of Past Searches:</text>
+<rect class="field" x="264.5" y="142.5" width="440" height="28" rx="5"/>
+<rect class="bar" x="276" y="153" width="70" height="6" rx="3.0"/>
+<text class="lab" x="250" y="201" text-anchor="end">Treat Packages as Directories:</text>
+<rect class="check" x="264.5" y="188.5" width="15" height="15" rx="3"/>
+<text class="lab" x="288" y="201">Treat packages/bundles as directories</text>
+<text class="lab" x="250" y="241" text-anchor="end">Exclude Pattern(s):</text>
+<rect class="field" x="264.5" y="222.5" width="440" height="28" rx="5"/>
+<rect class="bar" x="276" y="233" width="150" height="6" rx="3.0"/>
+<text class="lab" x="250" y="281" text-anchor="end">Candidate Cache (seconds):</text>
+<rect class="field" x="264.5" y="262.5" width="440" height="28" rx="5"/>
+<rect class="bar" x="276" y="273" width="24" height="6" rx="3.0"/>
+</svg>
